@@ -18,7 +18,7 @@
 
   // ---------- Version / update settings (edit these) ----------
   const VERSION = '1.0.0';
-  const UPDATE_URL = 'https://raw.githubusercontent.com/YOU/REPO/main/version.json';
+  const UPDATE_URL = 'https://raw.githubusercontent.com/grabezany/MelonClient/refs/heads/main/index.json';
 
   W.__melonCleanup?.();
   document.getElementById('__mini_gui')?.remove();
