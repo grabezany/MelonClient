@@ -1,6 +1,5 @@
 // ==UserScript==
 // @name         Melon Client
-// @version      1.0.0
 // @match        https://watermelonkatana.onrender.com/*
 // @match        https://watermelonkatana2.onrender.com/*
 // @run-at       document-end
@@ -17,7 +16,7 @@
   const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   // ---------- Version / update settings (edit these) ----------
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const UPDATE_URL = 'https://raw.githubusercontent.com/grabezany/MelonClient/refs/heads/main/index.json';
 
   W.__melonCleanup?.();
@@ -39,10 +38,11 @@
       .bar span { font-weight: 600; letter-spacing: .3px; }
       .bar button { all: unset; cursor: pointer; opacity: .6; padding: 0 4px; }
       .bar button:hover { opacity: 1; }
-      .tabs { display: flex; gap: 2px; padding: 6px 8px 0; background: #1b1b1b; }
+      .tabs { display: flex; gap: 2px; padding: 6px 8px 0; background: #1b1b1b; overflow-x: auto; }
+      .tabs::-webkit-scrollbar { display: none; }
       .tab { all: unset; cursor: pointer; padding: 5px 10px; font-size: 12px; opacity: .55;
              border-radius: 6px 6px 0 0; max-width: 110px; overflow: hidden;
-             text-overflow: ellipsis; white-space: nowrap; }
+             text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
       .tab:hover { opacity: .85; }
       .tab.active { opacity: 1; background: #111; }
       .body { padding: 10px; max-height: 60vh; overflow: auto; }
@@ -118,6 +118,24 @@
       .dot.down { background: #ff6b6b; }
       .dot.wait { animation: pulse 1s ease-in-out infinite; }
       @keyframes pulse { 50% { opacity: .3; } }
+
+      .updbox { padding: 8px 10px; border-radius: 8px; background: #1b1b1b; display: flex;
+                flex-direction: column; gap: 6px; }
+      .updbox.new { background: #FEB5C3; color: #111; }
+      .updbox.new .btn { background: #111; color: #eee; }
+      .updbox .big { font-weight: 600; }
+      .updbox .sub { font-size: 12px; opacity: .75; }
+      .cl { display: flex; flex-direction: column; gap: 8px; }
+      .cl .entry { background: #1b1b1b; border-radius: 6px; padding: 7px 9px; }
+      .cl .entry.fresh { border-left: 3px solid #FEB5C3; }
+      .cl .ver { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+                 font-weight: 600; margin-bottom: 4px; }
+      .cl .ver small { font-weight: 400; opacity: .5; font-size: 11px; }
+      .cl .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #FEB5C3;
+                 color: #111; margin-left: 6px; font-weight: 600; }
+      .cl .chg { font-size: 12px; opacity: .85; padding-left: 12px; position: relative;
+                 margin-top: 2px; overflow-wrap: anywhere; }
+      .cl .chg::before { content: '•'; position: absolute; left: 2px; opacity: .6; }
     </style>
     <div class="panel">
       <div class="bar"><span>Melon Client v${VERSION}</span>
@@ -138,7 +156,7 @@
   // ---------- Settings storage (synced across both domains when GM is available) ----------
   const hasGM = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
   const SYNCED = new Set(['melon-pos', 'melon-collapsed', 'melon-tab', 'melon-autoload',
-    'melon-ping', 'cursor-scheme', 'user-preview']);
+    'melon-ping', 'melon-updatecheck', 'cursor-scheme', 'user-preview']);
   const rawGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const rawSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const LS = {
@@ -290,6 +308,7 @@
   const main = addTab('Servers');
   const account = addTab('Account');
   const data = addTab('Data');
+  const updates = addTab('Updates');
   const settings = addTab('Settings');
   const c = addTab('Console');
   const gui = Object.assign({ tab: addTab, select: selectTab, tabs, say }, main);
@@ -481,6 +500,81 @@
     }
   });
 
+  // Accepts several changelog shapes from index.json:
+  //   "changelog": [ { "version": "1.1.0", "date": "2026-12-04", "changes": ["a", "b"] }, ... ]
+  //   "changelog": [ "plain line", ... ]
+  //   "changelog": { "1.1.0": ["a", "b"], "1.0.0": "first release" }
+  //   "changelog": "single string"
+  function normalizeChangelog(info) {
+    const raw = info?.changelog;
+    if (!raw) return [];
+    const toList = v => Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)];
+    if (typeof raw === 'string') return [{ version: info.version, changes: [raw] }];
+    if (Array.isArray(raw)) {
+      return raw.map(e => (e && typeof e === 'object')
+        ? { version: e.version, date: e.date, changes: toList(e.changes ?? e.notes ?? e.items) }
+        : { changes: [String(e)] });
+    }
+    if (typeof raw === 'object') {
+      return Object.entries(raw).map(([version, v]) => (v && typeof v === 'object' && !Array.isArray(v))
+        ? { version, date: v.date, changes: toList(v.changes ?? v.notes ?? v.items) }
+        : { version, changes: toList(v) });
+    }
+    return [];
+  }
+
+  // Updates tab UI
+  const updStatus = updates.status(`Current version: v${VERSION}`);
+  const updBtn = updates.button('Check for Updates', () => checkUpdate(true));
+  const updBox = document.createElement('div');
+  const updLog = document.createElement('div');
+  updLog.className = 'cl';
+  updates.pane.append(updBox, updLog);
+
+  function renderUpdates(info) {
+    const newer = isNewer(info.version, VERSION);
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    updStatus.textContent = `Current: v${VERSION} · Latest: v${info.version} · checked ${time}`;
+
+    updBox.textContent = '';
+    updBox.className = 'updbox' + (newer ? ' new' : '');
+    const big = document.createElement('div'); big.className = 'big';
+    big.textContent = newer ? `Update available: v${info.version}` : `You're up to date (v${VERSION})`;
+    updBox.append(big);
+    if (newer && info.notes) {
+      const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = info.notes;
+      updBox.append(sub);
+    }
+    if (newer && info.url) {
+      const get = document.createElement('button'); get.className = 'btn'; get.textContent = 'Get update';
+      get.onclick = () => window.open(info.url, '_blank', 'noopener');
+      updBox.append(get);
+    }
+
+    updLog.textContent = '';
+    const entries = normalizeChangelog(info);
+    if (!entries.length) return;
+    const head = document.createElement('div'); head.className = 'section'; head.textContent = 'Changelog';
+    updLog.append(head);
+    for (const e of entries) {
+      const fresh = e.version && isNewer(e.version, VERSION);
+      const box = document.createElement('div'); box.className = 'entry' + (fresh ? ' fresh' : '');
+      if (e.version || e.date) {
+        const v = document.createElement('div'); v.className = 'ver';
+        const left = document.createElement('span');
+        left.textContent = e.version ? `v${e.version}` : '';
+        if (fresh) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'NEW'; left.append(t); }
+        const right = document.createElement('small'); right.textContent = e.date || '';
+        v.append(left, right); box.append(v);
+      }
+      for (const line of e.changes) {
+        const d = document.createElement('div'); d.className = 'chg'; d.textContent = line;
+        box.append(d);
+      }
+      updLog.append(box);
+    }
+  }
+
   function showUpdateBanner(info) {
     root.querySelector('.update')?.remove();
     const b = document.createElement('div');
@@ -488,8 +582,8 @@
     b.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;background:#FEB5C3;color:#111;font-size:12px;';
     const text = document.createElement('span');
     text.style.cssText = 'flex:1;min-width:0;cursor:pointer;';
-    text.textContent = `Update v${info.version} available${info.notes ? ' – ' + info.notes : ''} (click to get it)`;
-    text.onclick = () => { if (info.url) window.open(info.url, '_blank', 'noopener'); };
+    text.textContent = `Update v${info.version} available${info.notes ? ' – ' + info.notes : ''} (click for details)`;
+    text.onclick = () => { panel.classList.remove('collapsed'); selectTab('Updates'); };
     const x = document.createElement('span');
     x.textContent = '✕'; x.style.cssText = 'cursor:pointer;opacity:.6;';
     x.onclick = () => b.remove();
@@ -498,18 +592,29 @@
   }
 
   async function checkUpdate(manual = false) {
-    if (manual) say('Checking for updates…');
+    if (manual) {
+      say('Checking for updates…');
+      updStatus.textContent = 'Checking…';
+      updBtn.disabled = true;
+    }
     try {
       const info = JSON.parse(await fetchText(UPDATE_URL));
       if (!info || !info.version) throw new Error('bad version file');
+      renderUpdates(info);
       if (isNewer(info.version, VERSION)) {
         say(`Update available: v${info.version}`);
         showUpdateBanner(info);
-      } else if (manual) {
-        say(`You're up to date (v${VERSION})`);
+      } else {
+        root.querySelector('.update')?.remove();
+        if (manual) say(`You're up to date (v${VERSION})`);
       }
     } catch (e) {
-      if (manual) say('Update check failed: ' + (e?.message || e));
+      if (manual) {
+        say('Update check failed: ' + (e?.message || e));
+        updStatus.textContent = 'Update check failed: ' + (e?.message || e);
+      }
+    } finally {
+      updBtn.disabled = false;
     }
   }
 
@@ -1007,6 +1112,8 @@
     LS.get('melon-autoload') === '1');
   settings.toggle('Check instances on page load', on => LS.set('melon-ping', on ? '1' : '0'),
     LS.get('melon-ping') === '1');
+  settings.toggle('Check for updates on page load', on => LS.set('melon-updatecheck', on ? '1' : '0'),
+    LS.get('melon-updatecheck') !== '0');
 
   settings.section('Accounts');
   settings.button('Forget All Saved Accounts', () => {
@@ -1017,7 +1124,6 @@
 
   settings.section('About');
   settings.label(`Melon Client v${VERSION}`);
-  settings.button('Check for Updates', () => checkUpdate(true));
 
   // Settings search: matches a setting's label or its section name
   const noResults = settings.status('No matching settings');
@@ -1062,5 +1168,5 @@
   if (LS.get('cursor-scheme') === 'none') updateCursorScheme('none');
   if (LS.get('melon-autoload') === '1' && /^\/project\//.test(location.pathname)) loadData();
   if (LS.get('melon-ping') === '1') checkServers();
-  checkUpdate();
+  if (LS.get('melon-updatecheck') !== '0') checkUpdate();
 })();
