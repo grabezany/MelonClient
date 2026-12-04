@@ -31,7 +31,7 @@
   root.innerHTML = `
     <style>
       * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-      .panel { width: 380px; background: #111; color: #eee; border-radius: 10px;
+      .panel { width: 400px; background: #111; color: #eee; border-radius: 10px;
                box-shadow: 0 6px 24px rgba(0,0,0,.4); overflow: hidden; font-size: 13px; }
       .bar { display: flex; justify-content: space-between; align-items: center;
              padding: 8px 12px; background: #1b1b1b; cursor: move; user-select: none; }

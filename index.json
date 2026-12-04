@@ -1,16 +1,11 @@
 {
-  "version": "1.1.0",
-  "notes": "Updates tab + changelog",
+  "version": "1.0",
+  "notes": "Initial Release",
   "url": "https://github.com/grabezany/MelonClient",
   "changelog": [
     {
-      "version": "1.1.0",
-      "date": "2026-12-04",
-      "changes": ["Added Updates tab", "Added changelog", "Added check-on-load setting"]
-    },
-    {
-      "version": "1.0.0",
-      "date": "2026-11-20",
+      "version": "1.0",
+      "date": "12 / 4 / 26",
       "changes": ["Initial release"]
     }
   ]
