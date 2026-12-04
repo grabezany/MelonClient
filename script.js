@@ -16,7 +16,7 @@
   const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   // ---------- Version / update settings (edit these) ----------
-  const VERSION = '1.1.0';
+  const VERSION = '1.0';
   const UPDATE_URL = 'https://raw.githubusercontent.com/grabezany/MelonClient/refs/heads/main/index.json';
 
   W.__melonCleanup?.();
